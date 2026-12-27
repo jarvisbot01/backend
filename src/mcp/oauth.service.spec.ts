@@ -9,25 +9,28 @@ describe('OAuth2Service (OAuth 2.1 with PKCE S256)', () => {
     oauth2Service = new OAuth2Service();
   });
 
-  it('should initialize with default MCP client and allow dynamic registration', () => {
-    const defaultClient = oauth2Service.getClient('nexus-default-mcp-client');
+  it('should initialize with default MCP client and allow dynamic registration', async () => {
+    const defaultClient = await oauth2Service.getClient('nexus-default-mcp-client');
     expect(defaultClient).toBeDefined();
     expect(defaultClient?.clientName).toBe('Nexus Admin MCP Client');
     expect(defaultClient?.tokenEndpointAuthMethod).toBe('none');
+    expect(defaultClient?.redirect_uris).toContain(
+      'http://localhost:6274/oauth/callback',
+    );
 
-    const dynamicClient = oauth2Service.registerClient({
-      client_name: 'Custom Agent Client',
-      redirect_uris: ['http://localhost:3000/oauth/callback'],
+    const dynamicClient = await oauth2Service.registerClient({
+      client_name: 'MCP Inspector',
+      redirect_uris: ['http://localhost:6274/oauth/callback'],
       token_endpoint_auth_method: 'none',
-      scope: 'mcp:read',
+      scope: 'mcp:read mcp:write',
     });
 
     expect(dynamicClient.clientId).toBeDefined();
     expect(dynamicClient.client_id).toBeDefined();
     expect(dynamicClient.redirect_uris).toEqual([
-      'http://localhost:3000/oauth/callback',
+      'http://localhost:6274/oauth/callback',
     ]);
-    expect(oauth2Service.getClient(dynamicClient.clientId)).toBeDefined();
+    expect(await oauth2Service.getClient(dynamicClient.clientId)).toBeDefined();
   });
 
   it('should provide RFC 8414 and RFC 9728 discovery metadata', () => {
@@ -38,6 +41,9 @@ describe('OAuth2Service (OAuth 2.1 with PKCE S256)', () => {
     );
     expect(serverMeta.token_endpoint).toBe('http://localhost:4000/oauth/token');
     expect(serverMeta.code_challenge_methods_supported).toContain('S256');
+    expect(serverMeta.token_endpoint_auth_methods_supported).toContain(
+      'client_secret_basic',
+    );
 
     const resourceMeta = oauth2Service.getResourceMetadata(
       'http://localhost:4000',
@@ -48,16 +54,16 @@ describe('OAuth2Service (OAuth 2.1 with PKCE S256)', () => {
     );
   });
 
-  it('should generate an authorization code and exchange with PKCE S256', () => {
+  it('should generate an authorization code and exchange with PKCE S256', async () => {
     const codeVerifier = 'a_very_long_secure_code_verifier_12345678901234567890';
     const codeChallenge = crypto
       .createHash('sha256')
       .update(codeVerifier, 'ascii')
       .digest('base64url');
 
-    const code = oauth2Service.createAuthorizationCode({
+    const code = await oauth2Service.createAuthorizationCode({
       clientId: 'nexus-default-mcp-client',
-      redirectUri: 'http://localhost:3000/oauth/callback',
+      redirectUri: 'http://localhost:6274/oauth/callback',
       codeChallenge,
       codeChallengeMethod: 'S256',
       userId: 1,
@@ -70,10 +76,10 @@ describe('OAuth2Service (OAuth 2.1 with PKCE S256)', () => {
     expect(code).toBeDefined();
     expect(code.startsWith('code_')).toBe(true);
 
-    const tokenResponse = oauth2Service.exchangeAuthorizationCode({
+    const tokenResponse = await oauth2Service.exchangeAuthorizationCode({
       clientId: 'nexus-default-mcp-client',
       code,
-      redirectUri: 'http://localhost:3000/oauth/callback',
+      redirectUri: 'http://localhost:6274/oauth/callback',
       codeVerifier,
       resource: 'http://localhost:4000/mcp',
     });
@@ -89,14 +95,14 @@ describe('OAuth2Service (OAuth 2.1 with PKCE S256)', () => {
     expect(verified.role).toBe('admin');
   });
 
-  it('should reject invalid PKCE code_verifier', () => {
+  it('should reject invalid PKCE code_verifier with RFC 6749 invalid_grant error', async () => {
     const codeVerifier = 'valid_verifier_123456789012345678901234567890';
     const codeChallenge = crypto
       .createHash('sha256')
       .update(codeVerifier, 'ascii')
       .digest('base64url');
 
-    const code = oauth2Service.createAuthorizationCode({
+    const code = await oauth2Service.createAuthorizationCode({
       clientId: 'nexus-default-mcp-client',
       redirectUri: 'http://localhost:3000/oauth/callback',
       codeChallenge,
@@ -106,13 +112,49 @@ describe('OAuth2Service (OAuth 2.1 with PKCE S256)', () => {
       userRole: 'admin',
     });
 
-    expect(() =>
+    await expect(
       oauth2Service.exchangeAuthorizationCode({
         clientId: 'nexus-default-mcp-client',
         code,
         redirectUri: 'http://localhost:3000/oauth/callback',
         codeVerifier: 'wrong_verifier_999999999999999999999999999999',
       }),
-    ).toThrow('Invalid PKCE code_verifier');
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        error: 'invalid_grant',
+        error_description: 'Invalid PKCE code_verifier',
+      }),
+    });
+  });
+
+  it('should reject unknown client_id with invalid_client error', async () => {
+    await expect(
+      oauth2Service.createAuthorizationCode({
+        clientId: 'client_missing_123',
+        redirectUri: 'http://localhost:6274/oauth/callback',
+        codeChallenge: 'challenge',
+        codeChallengeMethod: 'S256',
+        userId: 1,
+        userEmail: 'admin@ecommerce.com',
+        userRole: 'admin',
+      }),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        error: 'invalid_client',
+      }),
+    });
+
+    await expect(
+      oauth2Service.exchangeAuthorizationCode({
+        clientId: 'client_missing_123',
+        code: 'code_missing',
+        redirectUri: 'http://localhost:6274/oauth/callback',
+        codeVerifier: 'verifier_123456789012345678901234567890123456',
+      }),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        error: 'invalid_client',
+      }),
+    });
   });
 });

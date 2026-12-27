@@ -7,6 +7,7 @@ import {
   numeric,
   boolean,
   index,
+  jsonb,
 } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 
@@ -219,4 +220,44 @@ export const inventoryMovementsRelations = relations(
       references: [products.id],
     }),
   }),
+);
+
+export const oauthClients = pgTable('oauth_clients', {
+  clientId: text('client_id').primaryKey(),
+  clientSecret: text('client_secret'),
+  clientName: text('client_name').notNull(),
+  redirectUris: jsonb('redirect_uris').$type<string[]>().notNull(),
+  grantTypes: jsonb('grant_types').$type<string[]>().notNull(),
+  responseTypes: jsonb('response_types').$type<string[]>().notNull(),
+  tokenEndpointAuthMethod: text('token_endpoint_auth_method')
+    .notNull()
+    .default('none'),
+  scope: text('scope').notNull().default('mcp:read mcp:write'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const oauthAuthorizationCodes = pgTable(
+  'oauth_authorization_codes',
+  {
+    code: text('code').primaryKey(),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => oauthClients.clientId, { onDelete: 'cascade' }),
+    redirectUri: text('redirect_uri').notNull(),
+    codeChallenge: text('code_challenge').notNull(),
+    codeChallengeMethod: text('code_challenge_method').notNull().default('S256'),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    userEmail: text('user_email').notNull(),
+    userRole: text('user_role').notNull(),
+    scope: text('scope').notNull(),
+    resource: text('resource'),
+    expiresAt: timestamp('expires_at').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('oauth_auth_codes_client_idx').on(table.clientId),
+    index('oauth_auth_codes_expires_idx').on(table.expiresAt),
+  ],
 );

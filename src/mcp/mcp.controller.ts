@@ -11,6 +11,7 @@ import { hostHeaderValidation } from '@modelcontextprotocol/express';
 import { McpServerService } from './mcp-server.service.js';
 import { OAuth2Service } from './oauth.service.js';
 import { appConfig } from '../config/env.config.js';
+import { resolveBaseUrl } from './mcp-http.util.js';
 
 interface AuthenticatedRequest extends Request {
   user?: unknown;
@@ -38,22 +39,32 @@ export class McpController {
     }
 
     const authHeader = req.headers.authorization;
+    const issuer = resolveBaseUrl(req);
+    const setWwwAuthenticateHeader = (description: string) => {
+      res.setHeader(
+        'WWW-Authenticate',
+        `Bearer realm="Nexus MCP", error="invalid_token", error_description="${description}", resource_metadata="${issuer}/.well-known/oauth-protected-resource"`,
+      );
+    };
+
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      const issuer = `${req.protocol}://${req.get('host') || 'localhost:4000'}`;
       this.logger.log(
         `MCP Stream challenge [${req.method}] from ${req.ip || 'unknown'} - Requesting Bearer token with WWW-Authenticate`,
       );
-      res.setHeader(
-        'WWW-Authenticate',
-        `Bearer realm="Nexus MCP", error="invalid_token", error_description="The access token is required", resource_metadata="${issuer}/.well-known/oauth-protected-resource"`,
-      );
+      setWwwAuthenticateHeader('The access token is required');
       throw new UnauthorizedException(
         'Bearer token required to access MCP endpoint',
       );
     }
 
     const token = authHeader.substring(7);
-    const tokenPayload = this.oauth2Service.verifyAccessToken(token);
+    let tokenPayload;
+    try {
+      tokenPayload = this.oauth2Service.verifyAccessToken(token);
+    } catch (err) {
+      setWwwAuthenticateHeader('The access token is invalid or expired');
+      throw err;
+    }
     req.user = tokenPayload;
 
     this.logger.log(

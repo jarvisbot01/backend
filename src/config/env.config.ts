@@ -28,6 +28,10 @@ const defaultCorsOrigins = [
   'http://localhost:3001',
   'http://127.0.0.1:3000',
   'http://127.0.0.1:3001',
+  'http://localhost:6274',
+  'http://127.0.0.1:6274',
+  'http://localhost:6277',
+  'http://127.0.0.1:6277',
 ];
 
 const defaultMcpHosts = ['localhost', '127.0.0.1', '[::1]'];

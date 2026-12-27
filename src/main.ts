@@ -13,7 +13,15 @@ async function bootstrap() {
     origin: appConfig.corsAllowedOrigins,
     credentials: true,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Accept',
+      'mcp-session-id',
+      'mcp-protocol-version',
+      'last-event-id',
+    ],
+    exposedHeaders: ['Mcp-Session-Id', 'WWW-Authenticate', 'Location'],
   });
 
   const config = new DocumentBuilder()
